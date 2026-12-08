@@ -25,6 +25,7 @@ class SettingController extends Controller
         'petty_cash_manager_whatsapp_phone',
         'petty_cash_auditor_user_id',
         'petty_cash_finance_manager_user_id',
+        'petty_cash_require_manager_first',
         'petty_cash_notify_on_create',
         'petty_cash_cash_account_id',
         'petty_cash_bank_account_id',
@@ -111,6 +112,12 @@ class SettingController extends Controller
             ? true
             : filter_var($result['petty_cash_notify_on_create'], FILTER_VALIDATE_BOOLEAN);
 
+        // Sequential approval defaults to disabled, so installs that predate this
+        // setting keep the original independent-approvals behavior.
+        $result['petty_cash_require_manager_first'] = $result['petty_cash_require_manager_first'] === ''
+            ? false
+            : filter_var($result['petty_cash_require_manager_first'], FILTER_VALIDATE_BOOLEAN);
+
         // Party usage defaults to enabled, so installs that predate this
         // setting keep showing the party field everywhere as before.
         $result['party_enabled'] = $result['party_enabled'] === ''
@@ -136,6 +143,7 @@ class SettingController extends Controller
             'petty_cash_manager_whatsapp_phone' => ['nullable', 'string', 'max:20'],
             'petty_cash_auditor_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'petty_cash_finance_manager_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'petty_cash_require_manager_first' => ['nullable', 'boolean'],
             'petty_cash_notify_on_create' => ['nullable', 'boolean'],
             'petty_cash_cash_account_id' => ['nullable', 'integer', 'exists:accounts,id'],
             'petty_cash_bank_account_id' => ['nullable', 'integer', 'exists:accounts,id'],

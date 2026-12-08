@@ -66,6 +66,9 @@ class PettyCashApprovalService
      * Records the auditor's review of a pending petty cash expense. Purely an
      * informational stamp alongside the manager's — it does not post the journal
      * entry and does not gate the manager's approval. Idempotent, like approve().
+     *
+     * When petty_cash_require_manager_first is enabled, the manager (المدير
+     * العام) must approve before the auditor is allowed to.
      */
     public function approveAuditor(PettyCashTransaction $transaction, int $approverUserId): PettyCashTransaction
     {
@@ -73,6 +76,12 @@ class PettyCashApprovalService
 
         return DB::transaction(function () use ($transaction, $approverUserId) {
             $transaction = PettyCashTransaction::whereKey($transaction->id)->lockForUpdate()->firstOrFail();
+
+            abort_if(
+                $this->requiresManagerApprovalFirst() && $transaction->manager_approved_at === null,
+                422,
+                'لا يمكن تدقيق المصروف قبل اعتماد المدير العام.'
+            );
 
             if ($transaction->auditor_approved_at === null) {
                 $transaction->update(['auditor_approved_at' => now(), 'auditor_approved_by_user_id' => $approverUserId]);
@@ -87,6 +96,9 @@ class PettyCashApprovalService
      * — this is what posts the journal entry (moved here from the manager's
      * approval). Idempotent — re-approving an already approved transaction is
      * a no-op, so redelivered webhooks are safe.
+     *
+     * When petty_cash_require_manager_first is enabled, the manager (المدير
+     * العام) must approve before the finance manager is allowed to.
      */
     public function approveFinanceManager(PettyCashTransaction $transaction, int $approverUserId): PettyCashTransaction
     {
@@ -94,6 +106,12 @@ class PettyCashApprovalService
 
         return DB::transaction(function () use ($transaction, $approverUserId) {
             $transaction = PettyCashTransaction::whereKey($transaction->id)->lockForUpdate()->firstOrFail();
+
+            abort_if(
+                $this->requiresManagerApprovalFirst() && $transaction->manager_approved_at === null,
+                422,
+                'لا يمكن اعتماد إذن الصرف قبل اعتماد المدير العام.'
+            );
 
             if ($transaction->finance_manager_approved_at === null) {
                 $transaction->update(['finance_manager_approved_at' => now(), 'finance_manager_approved_by_user_id' => $approverUserId]);
@@ -103,6 +121,20 @@ class PettyCashApprovalService
 
             return $transaction->fresh(['contraAccount:id,code,name', 'party:id,name', 'costCenter:id,name', 'lines.contraAccount:id,code,name', 'creditLines.sourceAccount:id,code,name', 'managerApprovedBy:id,name', 'auditorApprovedBy:id,name', 'financeManagerApprovedBy:id,name']);
         });
+    }
+
+    /**
+     * Whether the auditor's and finance manager's approvals require the
+     * manager's (المدير العام) approval to come first. Configurable via
+     * Settings so installs that rely on the three approvals being
+     * independent keep working unchanged.
+     */
+    private function requiresManagerApprovalFirst(): bool
+    {
+        return filter_var(
+            Setting::where('key', 'petty_cash_require_manager_first')->value('value'),
+            FILTER_VALIDATE_BOOLEAN
+        );
     }
 
     /**
